@@ -3,15 +3,14 @@
 from __future__ import annotations
 
 import pathlib
-from datetime import date
-from typing import Any, Optional
+from collections.abc import Callable
+from typing import Any
 
 from nicegui import ui
 
 from gkrp_data_portal.db.session import session_scope
 from gkrp_data_portal.ui.repository.analytics_repo import (
     AnalyticsResult,
-    query_finds,
     query_finds_archaeology,
     query_q2_layers_fragments_ornaments,
 )
@@ -191,7 +190,6 @@ LOCALE: dict[str, str] = {
     "dialog_ornament_hint": "Ако **ИД на фрагмент** е празно, ще бъде изведено като **най-новият фрагмент** (паритет с керамичния работен процес).",
     # --- Queries ---
     "query_filter2": "Филтър #2 (Пластове + Фрагменти + Орнаменти)",
-    "query_finds": "Открития (tblfinds)",
     "query_archaeology": "Археологически находки (finds)",
     # --- Chart controls ---
     "chart_type_bar": "Стълб",
@@ -412,7 +410,6 @@ LOCALE: dict[str, str] = {
     "dialog_fragment_hint_en": "If **Layer ID** is empty, it will be inferred as the **most recent layer** (parity with ceramic workflow).",
     "dialog_ornament_hint_en": "If **Fragment ID** is empty, it will be inferred as the **most recent fragment** (parity with ceramic workflow).",
     "query_filter2_en": "Filter #2 (Layers + Fragments + Ornaments)",
-    "query_finds_en": "Finds (tblfinds)",
     "query_archaeology_en": "Archaeological Finds (finds)",
     "chart_type_bar_en": "Bar",
     "chart_type_pie_en": "Pie",
@@ -503,13 +500,15 @@ window.__gkrpPlotlyEl = (id) => {
 window.__gkrpPlotlyDownload = (id, format, filename) =>
   window.__gkrpPlotly().then((P) => {
     const gd = window.__gkrpPlotlyEl(id);
-    if (gd) P.downloadImage(gd, { format, filename, height: 650, width: 1100 });
-  }).catch(() => {});
+    if (!gd) throw new Error('gkrp: plotly element c' + id + ' not found');
+    return P.downloadImage(gd, { format, filename, height: 650, width: 1100 });
+  });
 window.__gkrpPlotlyResize = (id) =>
   window.__gkrpPlotly().then((P) => {
     const gd = window.__gkrpPlotlyEl(id);
-    if (gd) { P.Plots.resize(gd); P.redraw(gd); }
-  }).catch(() => {});
+    if (!gd) throw new Error('gkrp: plotly element c' + id + ' not found');
+    return P.Plots.resize(gd).then(() => P.redraw(gd));
+  });
 window.__gkrpPlotlyPrint = (id) => {
   const w = window.open('', '_blank');
   if (!w) throw new Error('gkrp: print window was blocked by the browser');
@@ -590,7 +589,6 @@ _UI_HIDDEN_COLUMNS = frozenset(
         "f_handlesize",
         "f_image_url",
         "f_inventory",
-        "fi_image_url",
         "f_includesconc",
         "f_includessize",
         "f_includestype",
@@ -604,10 +602,8 @@ _UI_HIDDEN_COLUMNS = frozenset(
         "o_color2",
         "o_encrustcolor1",
         "o_encrustcolor2",
-        # --- tblfinds internal / audit ---
+        # --- finds internal FK ---
         "fi_layerid",
-        "fi_fragmentid",
-        "fi_ornamentid",
         # --- finds (archaeology) internal / niche / audit ---
         "fi_year_inv_no",
         "fi_cat_no",
@@ -639,24 +635,24 @@ def ui_columns(columns: list[str]) -> list[str]:
     return [c for c in columns if not is_ui_hidden_column(c)]
 
 
-def parse_date(s: Optional[str]) -> Optional[date]:
-    if not s:
-        return None
-    try:
-        return date.fromisoformat(s)
-    except ValueError:
-        return None
+# Table-page query dispatch; keys must equal QUERY_OPTIONS values (drift-tested).
+_TABLE_QUERIES: dict[str, Callable[..., AnalyticsResult]] = {
+    "q2": query_q2_layers_fragments_ornaments,
+    "finds_arch": query_finds_archaeology,
+}
 
 
-def result_for(query_id: str, **kwargs) -> AnalyticsResult:
+def result_for(
+    query_id: str,
+    *,
+    layer_filters: dict[str, Any] | None,
+    limit: int,
+    offset: int,
+) -> AnalyticsResult:
+    """Run table query *query_id*. Raises ``KeyError`` for an unknown id."""
+    query = _TABLE_QUERIES[query_id]
     with session_scope() as db:
-        if query_id == "q2":
-            return query_q2_layers_fragments_ornaments(db, **kwargs)
-        if query_id == "finds":
-            return query_finds(db, **kwargs)
-        if query_id == "finds_arch":
-            return query_finds_archaeology(db, **kwargs)
-        return query_finds(db, **kwargs)
+        return query(db, layer_filters=layer_filters, limit=limit, offset=offset)
 
 
 _COLUMN_LABEL_KEYS: dict[str, str] = {

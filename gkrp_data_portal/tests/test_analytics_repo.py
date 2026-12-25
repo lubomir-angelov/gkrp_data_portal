@@ -5,7 +5,6 @@ from __future__ import annotations
 import inspect
 import re
 from pathlib import Path
-from datetime import date
 from unittest.mock import MagicMock
 
 import pytest
@@ -32,7 +31,8 @@ from gkrp_data_portal.ui.repository.analytics_repo import (
     get_groupby_columns,
     _model_select_list,
     build_chart_histogram,
-    query_finds,
+    get_distinct_values,
+    query_finds_archaeology,
     query_q2_layers_fragments_ornaments,
 )
 
@@ -57,116 +57,9 @@ class TestModelSelectList:
 
 class TestBuildWhere:
     def test_returns_empty_with_no_filters(self):
-        sql, params = _build_where(
-            query_id="q2",
-            site=None,
-            sector=None,
-            square=None,
-            date_from=None,
-            date_to=None,
-            q=None,
-        )
+        sql, params = _build_where(query_id="q2")
         assert sql == ""
         assert params == {}
-
-    def test_filters_by_site(self):
-        sql, params = _build_where(
-            query_id="q2",
-            site="Sofia",
-            sector=None,
-            square=None,
-            date_from=None,
-            date_to=None,
-            q=None,
-        )
-        assert "l.site ILIKE :site" in sql
-        assert params["site"] == "%Sofia%"
-
-    def test_filters_by_sector(self):
-        sql, params = _build_where(
-            query_id="q2",
-            site=None,
-            sector="Alpha",
-            square=None,
-            date_from=None,
-            date_to=None,
-            q=None,
-        )
-        assert "l.sector ILIKE :sector" in sql
-
-    def test_filters_by_square(self):
-        sql, params = _build_where(
-            query_id="q2",
-            site=None,
-            sector=None,
-            square="B4",
-            date_from=None,
-            date_to=None,
-            q=None,
-        )
-        assert "l.square ILIKE :square" in sql
-
-    def test_filters_by_date_range(self):
-        from_ = date(2024, 1, 1)
-        to = date(2024, 12, 31)
-        sql, params = _build_where(
-            query_id="q2",
-            site=None,
-            sector=None,
-            square=None,
-            date_from=from_,
-            date_to=to,
-            q=None,
-        )
-        assert "l.recordenteredon >= :date_from" in sql
-        assert "l.recordenteredon <= :date_to" in sql
-        assert params["date_from"] == from_
-        assert params["date_to"] == to
-
-    def test_free_text_q2(self):
-        sql, params = _build_where(
-            query_id="q2",
-            site=None,
-            sector=None,
-            square=None,
-            date_from=None,
-            date_to=None,
-            q="decoration",
-        )
-        assert "COALESCE(f.inventory,'') ILIKE :q" in sql
-        assert "COALESCE(f.note,'') ILIKE :q" in sql
-        assert "COALESCE(f.piecetype::text,'') ILIKE :q" in sql
-
-    def test_free_text_finds(self):
-        sql, params = _build_where(
-            query_id="finds",
-            site=None,
-            sector=None,
-            square=None,
-            date_from=None,
-            date_to=None,
-            q="metal",
-        )
-        assert "COALESCE(fi.description,'') ILIKE :q" in sql
-        assert "COALESCE(fi.findtype,'') ILIKE :q" in sql
-        assert "COALESCE(fi.inventory,'') ILIKE :q" in sql
-
-    def test_combines_filters(self):
-        from_ = date(2024, 1, 1)
-        sql, params = _build_where(
-            query_id="q2",
-            site="Sofia",
-            sector=None,
-            square="A1",
-            date_from=from_,
-            date_to=None,
-            q="pottery",
-        )
-        assert "l.site ILIKE :site" in sql
-        assert "l.square ILIKE :square" in sql
-        assert "l.recordenteredon >= :date_from" in sql
-        assert "COALESCE(f.inventory,'') ILIKE :q" in sql
-        assert " AND " in sql
 
 
 class TestQueryQ2LayersFragmentsOrnaments:
@@ -209,56 +102,6 @@ class TestQueryQ2LayersFragmentsOrnaments:
         assert "f_count_deduped" in data_sql
 
 
-class TestQueryFinds:
-    def test_returns_analytics_result(self):
-        mock_db = MagicMock()
-        mock_row = MagicMock()
-        mock_row.mappings.return_value.all.return_value = []
-        mock_db.execute.return_value = mock_row
-        mock_row.scalar_one.return_value = 0
-
-        result = query_finds(mock_db)
-        assert isinstance(result, AnalyticsResult)
-
-    def test_includes_find_columns(self):
-        mock_db = MagicMock()
-        mock_row = MagicMock()
-        mock_row.mappings.return_value.all.return_value = []
-        mock_db.execute.return_value = mock_row
-        mock_row.scalar_one.return_value = 0
-
-        query_finds(mock_db)
-        call_str = str(mock_db.execute.call_args_list[0][0][0])
-        assert "tblfinds" in call_str.lower()
-
-    def test_count_uses_count_star(self):
-        mock_db = MagicMock()
-        mock_row = MagicMock()
-        mock_row.mappings.return_value.all.return_value = []
-        mock_db.execute.return_value = mock_row
-        mock_row.scalar_one.return_value = 0
-
-        query_finds(mock_db)
-
-        calls = mock_db.execute.call_args_list
-        count_sql = str(calls[1][0][0])
-        assert "COUNT(*)" in count_sql
-        assert "SUM(f2.count)" not in count_sql
-
-    def test_no_f_count_deduped_column(self):
-        mock_db = MagicMock()
-        mock_row = MagicMock()
-        mock_row.mappings.return_value.all.return_value = []
-        mock_db.execute.return_value = mock_row
-        mock_row.scalar_one.return_value = 0
-
-        query_finds(mock_db)
-
-        calls = mock_db.execute.call_args_list
-        data_sql = str(calls[0][0][0])
-        assert "f_count_deduped" not in data_sql
-
-
 def _captured_sql(fn, **kwargs) -> list[str]:
     """Run *fn* against a mock db; return [main_sql, count_sql] as sent."""
     db = MagicMock()
@@ -281,7 +124,6 @@ class TestCountSqlAliasCompleteness:
     @pytest.mark.parametrize(
         "kwargs",
         [
-            {"q": "a"},
             {"frag_filters": {"Primary": ["x"]}},
             {"frag_filters": {"Color / color1": ["x"]}},
             {
@@ -305,12 +147,6 @@ class TestCountSqlAliasCompleteness:
         assert join in count_sql
         assert count_sql.index("SELECT DISTINCT") < count_sql.index(join)
         assert count_sql.index(join) < count_sql.index("WHERE")
-
-    def test_finds_q_main_and_count_sql(self):
-        main_sql, count_sql = _captured_sql(query_finds, q="a")
-        _assert_aliases_defined(main_sql)
-        _assert_aliases_defined(count_sql)
-        assert "fi2.description" in count_sql
 
 
 class TestBuildChartHistogram:
@@ -620,13 +456,6 @@ class TestFilterSqlPins:
 
     def test_build_where_finds(self):
         sql, params = _build_where_finds(
-            query_id="finds_arch",
-            site=None,
-            sector=None,
-            square=None,
-            date_from=None,
-            date_to=None,
-            q=None,
             layer_filters={"Sector": ["A"], "Layer": ["m1", "m2"]},
             arch_filters={"Material": ["Fe"]},
         )
@@ -686,10 +515,10 @@ class TestFilterSqlPins:
 
     def test_distinct_col_defs(self):
         assert _DISTINCT_COL_DEFS == [
-            ("Site", "l.site", ("q2", "finds")),
-            ("Sector", "l.sector", ("q2", "finds")),
-            ("Square", "l.square", ("q2", "finds")),
-            ("Layer", "l.layer", ("q2", "finds")),
+            ("Site", "l.site", ("q2",)),
+            ("Sector", "l.sector", ("q2",)),
+            ("Square", "l.square", ("q2",)),
+            ("Layer", "l.layer", ("q2",)),
             ("Piecetype", "f.piecetype", ("q2",)),
             ("Technology", "f.technology", ("q2",)),
             ("Baking", "f.baking", ("q2",)),
@@ -728,13 +557,7 @@ class TestFilterSqlPins:
         ]
 
     def test_chart_col_expr(self):
-        assert set(CHART_COL_EXPR) == {"q2", "finds", "finds_arch"}
-        assert list(CHART_COL_EXPR["finds"]) == [
-            "l_site",
-            "l_sector",
-            "l_square",
-            "l_layer",
-        ]
+        assert set(CHART_COL_EXPR) == {"q2", "finds_arch"}
         assert CHART_COL_EXPR["q2"]["l_site"] == "l.site"
         assert CHART_COL_EXPR["q2"]["o_primary_"] == "o.primary_"
         assert "fi_find_type" not in CHART_COL_EXPR["q2"]
@@ -753,9 +576,10 @@ class TestFilterSqlPins:
             "fi_layer_mechanical": "fi.layer_mechanical",
         }
 
-    def test_get_groupby_columns_unknown_query_raises(self):
+    @pytest.mark.parametrize("query_id", ["nonexistent", "finds"])
+    def test_get_groupby_columns_unknown_query_raises(self, query_id):
         with pytest.raises(KeyError):
-            get_groupby_columns("nonexistent")
+            get_groupby_columns(query_id)
 
     def test_groupby_columns_q2(self):
         assert get_groupby_columns("q2") == [
@@ -788,14 +612,6 @@ class TestFilterSqlPins:
             "o_encrustcolor1",
         ]
 
-    def test_groupby_columns_finds(self):
-        assert get_groupby_columns("finds") == [
-            "l_site",
-            "l_sector",
-            "l_square",
-            "l_layer",
-        ]
-
     def test_groupby_columns_finds_arch(self):
         assert get_groupby_columns("finds_arch") == [
             "fi_find_type",
@@ -826,9 +642,6 @@ def _chart_sql_and_params(**kwargs):
 
 
 _FRAG_AND_ORN_LABELS = [*FRAGMENT_FILTER_COLS, *ORNAMENT_FILTER_COLS]
-_NO_DATES = dict(
-    site=None, sector=None, square=None, date_from=None, date_to=None, q=None
-)
 
 
 class TestFilterBindCompleteness:
@@ -836,39 +649,31 @@ class TestFilterBindCompleteness:
 
     @pytest.mark.parametrize("label", list(LAYER_FILTER_COLS))
     def test_layer_labels_q2(self, label):
-        where, params = _build_where(
-            query_id="q2", layer_filters={label: ["x", "y"]}, **_NO_DATES
-        )
+        where, params = _build_where(query_id="q2", layer_filters={label: ["x", "y"]})
         _assert_binds_supplied(where, params)
 
     @pytest.mark.parametrize("label", _FRAG_AND_ORN_LABELS)
     def test_fragment_and_ornament_labels_q2(self, label):
-        where, params = _build_where(
-            query_id="q2", frag_filters={label: ["x", "y"]}, **_NO_DATES
-        )
+        where, params = _build_where(query_id="q2", frag_filters={label: ["x", "y"]})
         assert "ILIKE" in where
         _assert_binds_supplied(where, params)
 
     @pytest.mark.parametrize("label", list(ARCH_FILTER_COLS))
     def test_arch_labels_finds_arch(self, label):
         where, params = _build_where(
-            query_id="finds_arch", frag_filters={label: ["x", "y"]}, **_NO_DATES
+            query_id="finds_arch", frag_filters={label: ["x", "y"]}
         )
         assert "ILIKE" in where
         _assert_binds_supplied(where, params)
 
     @pytest.mark.parametrize("label", list(FINDS_LOCATION_FILTER_COLS))
     def test_location_labels_build_where_finds(self, label):
-        where, params = _build_where_finds(
-            query_id="finds_arch", layer_filters={label: ["x", "y"]}, **_NO_DATES
-        )
+        where, params = _build_where_finds(layer_filters={label: ["x", "y"]})
         _assert_binds_supplied(where, params)
 
     @pytest.mark.parametrize("label", list(ARCH_FILTER_COLS))
     def test_arch_labels_build_where_finds(self, label):
-        where, params = _build_where_finds(
-            query_id="finds_arch", arch_filters={label: ["x", "y"]}, **_NO_DATES
-        )
+        where, params = _build_where_finds(arch_filters={label: ["x", "y"]})
         _assert_binds_supplied(where, params)
 
     @pytest.mark.parametrize("label", list(LAYER_FILTER_COLS))
@@ -927,3 +732,34 @@ class TestFilterBuilderInvariants:
         assert "primary_ AS x_val" in sql
         assert "o.primary_," in sql
         assert "AS o_primary" not in sql
+
+
+class TestNoLegacyFilterParams:
+    @pytest.mark.parametrize(
+        "fn",
+        [
+            query_q2_layers_fragments_ornaments,
+            query_finds_archaeology,
+            _build_where,
+            _build_where_finds,
+            get_distinct_values,
+        ],
+    )
+    def test_signature_has_no_legacy_params(self, fn):
+        legacy = {
+            "site",
+            "sector",
+            "square",
+            "date_from",
+            "date_to",
+            "q",
+            "finds_alias",
+        }
+        assert not legacy & set(inspect.signature(fn).parameters)
+
+    @pytest.mark.parametrize("query_id", ["finds", "nonexistent"])
+    def test_get_distinct_values_unknown_query_raises(self, query_id):
+        db = MagicMock()
+        with pytest.raises(KeyError):
+            get_distinct_values(db, query_id=query_id)
+        db.execute.assert_not_called()

@@ -100,15 +100,6 @@
 | o_quarternary | Четвъртичен орнамент |
 | o_color1 | Цвят 1 |
 
-### Находки (tblfinds) — префикс `fi_`
-
-| Колона | Описание |
-|---|---|
-| fi_findid | ИД находка |
-| fi_findtype | Вид находка |
-| fi_description | Описание |
-| fi_inventory | Инвентарен номер |
-
 ### Археологически находки (finds) — префикс `fi_`
 
 | Колона | Описание |
@@ -175,12 +166,6 @@
 | f_image_url, f_inventory | Ниска полезност в таблица |
 | o_color1, o_color2, o_encrustcolor1, o_encrustcolor2 | Ниска покритие |
 | o_recordenteredon | Служебни данни |
-
-### finds (tblfinds)
-
-**Видими колони (4):** fi_findid, fi_findtype, fi_description, fi_inventory
-
-**Скрити колони (6):** fi_layerid, fi_fragmentid, fi_ornamentid — вътрешни FK; fi_image_url, fi_recordenteredby, fi_recordenteredon — служебни данни
 
 ### finds_arch (Археологически находки)
 

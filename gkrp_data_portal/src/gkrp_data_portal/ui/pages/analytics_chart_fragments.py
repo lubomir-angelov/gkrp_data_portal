@@ -178,13 +178,13 @@ def page_analytics_chart_fragments() -> None:
                     ui.button(
                         t("btn_download_png"),
                         on_click=lambda: ui.run_javascript(
-                            f"window.__gkrpPlotlyDownload && window.__gkrpPlotlyDownload({chart_id}, 'png', 'analytics_chart_fragments');"
+                            f"window.__gkrpPlotlyDownload({chart_id}, 'png', 'analytics_chart_fragments');"
                         ),
                     )
                     ui.button(
                         t("btn_download_jpg"),
                         on_click=lambda: ui.run_javascript(
-                            f"window.__gkrpPlotlyDownload && window.__gkrpPlotlyDownload({chart_id}, 'jpeg', 'analytics_chart_fragments');"
+                            f"window.__gkrpPlotlyDownload({chart_id}, 'jpeg', 'analytics_chart_fragments');"
                         ),
                     )
                     ui.button(
@@ -315,7 +315,7 @@ def page_analytics_chart_fragments() -> None:
 
     def _fetch_layer_cache() -> None:
         with session_scope() as db:
-            data = get_layer_hierarchy(db, query_id="q2")
+            data = get_layer_hierarchy(db)
             state["_hierarchy"] = data.get("hierarchy", {})
             state["_all_sites"] = data.get("all_sites", [])
             state["_all_sectors"] = data.get("all_sectors", [])

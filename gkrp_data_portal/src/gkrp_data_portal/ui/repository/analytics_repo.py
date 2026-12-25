@@ -1,20 +1,19 @@
 """Analytics repository: predefined queries + safe filtering.
 
-Implements the predefined queries: layers+fragments+ornaments (q2), tblfinds
-(finds) and the archaeological finds table (finds_arch).
+Implements the predefined queries: layers+fragments+ornaments (q2) and the
+archaeological finds table (finds_arch).
 
 All result columns are prefixed to avoid collisions:
 - l_<col> for tbllayers
 - f_<col> for tblfragments
 - o_<col> for tblornaments
-- fi_<col> for tblfinds
+- fi_<col> for finds
 """
 
 from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass
-from datetime import date
 from typing import Any, Optional
 
 from sqlalchemy import text
@@ -26,7 +25,6 @@ from gkrp_data_portal.models.archaeology import (
     Tbllayer,
     Tblfragment,
     Tblornament,
-    Tblfind,
 )
 
 
@@ -185,18 +183,11 @@ def _apply_layer_filters(
 def _build_where(
     *,
     query_id: str,
-    site: Optional[str],
-    sector: Optional[str],
-    square: Optional[str],
-    date_from: Optional[date],
-    date_to: Optional[date],
-    q: Optional[str],
     frag_filters: Optional[dict[str, Any]] = None,
     layer_filters: Optional[dict[str, Any]] = None,
     layer_alias: str = "l",
     frag_alias: str = "f",
     orn_alias: str = "o",
-    finds_alias: str = "fi",
 ) -> tuple[str, dict[str, Any]]:
     """Build a safe WHERE clause using only whitelisted filters.
 
@@ -209,39 +200,6 @@ def _build_where(
     # Layer-scoped filters (always safe; all queries include layer_alias)
     if layer_filters:
         _apply_layer_filters(clauses, params, layer_filters, layer_alias)
-    else:
-        if site:
-            clauses.append(f"{layer_alias}.site ILIKE :site")
-            params["site"] = f"%{site}%"
-        if sector:
-            clauses.append(f"{layer_alias}.sector ILIKE :sector")
-            params["sector"] = f"%{sector}%"
-        if square:
-            clauses.append(f"{layer_alias}.square ILIKE :square")
-            params["square"] = f"%{square}%"
-
-    if date_from:
-        clauses.append(f"{layer_alias}.recordenteredon >= :date_from")
-        params["date_from"] = date_from
-    if date_to:
-        clauses.append(f"{layer_alias}.recordenteredon <= :date_to")
-        params["date_to"] = date_to
-
-    # Free-text: differs slightly by query (which aliases exist)
-    if q:
-        params["q"] = f"%{q}%"
-        if query_id == "q2":
-            clauses.append(
-                f"(COALESCE({frag_alias}.inventory,'') ILIKE :q"
-                f" OR COALESCE({frag_alias}.note,'') ILIKE :q"
-                f" OR COALESCE({frag_alias}.piecetype::text,'') ILIKE :q)"
-            )
-        elif query_id == "finds":
-            clauses.append(
-                f"(COALESCE({finds_alias}.description,'') ILIKE :q"
-                f" OR COALESCE({finds_alias}.findtype,'') ILIKE :q"
-                f" OR COALESCE({finds_alias}.inventory,'') ILIKE :q)"
-            )
 
     # Fragment field filters (only applied for q2 which has f alias)
     if frag_filters and query_id in ("q2",):
@@ -279,12 +237,6 @@ def _count_sql(db: Session, *, count_sql: str, params: dict[str, Any]) -> int:
 def query_q2_layers_fragments_ornaments(
     db: Session,
     *,
-    site: Optional[str] = None,
-    sector: Optional[str] = None,
-    square: Optional[str] = None,
-    date_from: Optional[date] = None,
-    date_to: Optional[date] = None,
-    q: Optional[str] = None,
     limit: int = 500,
     offset: int = 0,
     frag_filters: Optional[dict[str, Any]] = None,
@@ -312,12 +264,6 @@ def query_q2_layers_fragments_ornaments(
 
     where_sql, params = _build_where(
         query_id="q2",
-        site=site,
-        sector=sector,
-        square=square,
-        date_from=date_from,
-        date_to=date_to,
-        q=q,
         frag_filters=frag_filters,
         layer_filters=layer_filters,
         layer_alias="l",
@@ -326,12 +272,6 @@ def query_q2_layers_fragments_ornaments(
     sql = f"{base}\n{where_sql}\nORDER BY l.layerid DESC, f.fragmentid DESC, o.ornamentid DESC"
     count_where_sql, count_params = _build_where(
         query_id="q2",
-        site=site,
-        sector=sector,
-        square=square,
-        date_from=date_from,
-        date_to=date_to,
-        q=q,
         frag_filters=frag_filters,
         layer_filters=layer_filters,
         layer_alias="l2",
@@ -362,91 +302,9 @@ def query_q2_layers_fragments_ornaments(
     return AnalyticsResult(items=items, total=total, columns=columns)
 
 
-def query_finds(
-    db: Session,
-    *,
-    site: Optional[str] = None,
-    sector: Optional[str] = None,
-    square: Optional[str] = None,
-    date_from: Optional[date] = None,
-    date_to: Optional[date] = None,
-    q: Optional[str] = None,
-    limit: int = 500,
-    offset: int = 0,
-    frag_filters: Optional[dict[str, Any]] = None,
-    layer_filters: Optional[dict[str, Any]] = None,
-) -> AnalyticsResult:
-    """Finds selector: tblfinds tied to layers/fragments/ornaments (left joins).
-
-    Each tblfinds row is a separate find (no count column to deduplicate).
-    """
-    select_cols = (
-        _model_select_list("fi_", "fi", Tblfind)
-        + _model_select_list("l_", "l", Tbllayer)
-        + _model_select_list("f_", "f", Tblfragment)
-        + _model_select_list("o_", "o", Tblornament)
-    )
-
-    base = f"""
-    SELECT
-      {", ".join(select_cols)}
-    FROM tblfinds fi
-    INNER JOIN tbllayers l ON l.layerid = fi.layerid
-    LEFT JOIN tblfragments f ON f.fragmentid = fi.fragmentid
-    LEFT JOIN tblornaments o ON o.ornamentid = fi.ornamentid
-    """
-
-    where_sql, params = _build_where(
-        query_id="finds",
-        site=site,
-        sector=sector,
-        square=square,
-        date_from=date_from,
-        date_to=date_to,
-        q=q,
-        frag_filters=frag_filters,
-        layer_filters=layer_filters,
-        layer_alias="l",
-    )
-
-    sql = f"{base}\n{where_sql}\nORDER BY fi.findid DESC"
-    count_where_sql, count_params = _build_where(
-        query_id="finds",
-        site=site,
-        sector=sector,
-        square=square,
-        date_from=date_from,
-        date_to=date_to,
-        q=q,
-        frag_filters=frag_filters,
-        layer_filters=layer_filters,
-        layer_alias="l2",
-        frag_alias="f2",
-        orn_alias="o2",
-        finds_alias="fi2",
-    )
-    count_sql = f"""SELECT COUNT(*) FROM (
-        SELECT fi2.findid
-        FROM tblfinds fi2
-        INNER JOIN tbllayers l2 ON l2.layerid = fi2.layerid
-        LEFT JOIN tblfragments f2 ON f2.fragmentid = fi2.fragmentid
-        LEFT JOIN tblornaments o2 ON o2.ornamentid = fi2.ornamentid
-        {count_where_sql}
-    ) x"""
-
-    rows = _run_sql(db, sql=sql, params=params, limit=limit, offset=offset)
-    total = _count_sql(db, count_sql=count_sql, params=count_params)
-
-    items = [dict(r) for r in rows]
-    columns = (
-        list(items[0].keys()) if items else [c.split(" AS ")[-1] for c in select_cols]
-    )
-    return AnalyticsResult(items=items, total=total, columns=columns)
-
-
 # Column definitions for DISTINCT queries: (label, sql_col_expr, query_ids)
 _DISTINCT_COL_DEFS: list[tuple[str, str, tuple[str, ...]]] = (
-    [(lbl, f"l.{c}", ("q2", "finds")) for lbl, c in LAYER_FILTER_COLS.items()]
+    [(lbl, f"l.{c}", ("q2",)) for lbl, c in LAYER_FILTER_COLS.items()]
     + [(lbl, f"f.{c}", ("q2",)) for lbl, c in FRAGMENT_FILTER_COLS.items()]
     + [("Note", "f.note", ("q2",)), ("Inventory", "f.inventory", ("q2",))]
     + [(lbl, f"o.{c}", ("q2",)) for lbl, c in ORNAMENT_FILTER_COLS.items()]
@@ -486,12 +344,6 @@ def get_distinct_values(
     db: Session,
     *,
     query_id: str,
-    site: Optional[str] = None,
-    sector: Optional[str] = None,
-    square: Optional[str] = None,
-    date_from: Optional[date] = None,
-    date_to: Optional[date] = None,
-    q: Optional[str] = None,
     frag_filters: Optional[dict[str, Any]] = None,
     layer_filters: Optional[dict[str, Any]] = None,
     columns: Optional[set[str]] = None,
@@ -500,6 +352,7 @@ def get_distinct_values(
 
     *columns* limits which columns are fetched; if None all applicable columns
     are returned.  The result is keyed by the UI label (e.g. ``"Piecetype"``).
+    Raises ``KeyError`` for an unknown query id.
     """
     # Determine which table aliases apply
     if query_id == "q2":
@@ -508,26 +361,13 @@ def get_distinct_values(
             "INNER JOIN tblfragments f ON l.layerid = f.locationid "
             "INNER JOIN tblornaments o ON f.fragmentid = o.fragmentid"
         )
-    elif query_id == "finds":
-        base = (
-            "FROM tblfinds fi "
-            "INNER JOIN tbllayers l ON l.layerid = fi.layerid "
-            "LEFT JOIN tblfragments f ON f.fragmentid = fi.fragmentid "
-            "LEFT JOIN tblornaments o ON o.ornamentid = fi.ornamentid"
-        )
     elif query_id == "finds_arch":
         base = "FROM finds fi"
     else:
-        return {}
+        raise KeyError(query_id)
 
     where_sql, params = _build_where(
         query_id=query_id,
-        site=site,
-        sector=sector,
-        square=square,
-        date_from=date_from,
-        date_to=date_to,
-        q=q,
         frag_filters=frag_filters,
         layer_filters=layer_filters,
     )
@@ -560,11 +400,7 @@ def get_distinct_values(
     return result
 
 
-def get_layer_hierarchy(
-    db: Session,
-    *,
-    query_id: str,
-) -> dict[str, list[str]]:
+def get_layer_hierarchy(db: Session) -> dict[str, list[str]]:
     """Return the full site->sector->square->layer hierarchy as nested dicts.
 
     Returns:
@@ -579,21 +415,11 @@ def get_layer_hierarchy(
             "all_layers": ["L1", "L2"],
         }
     """
-    if query_id == "q2":
-        base = (
-            "FROM tbllayers l "
-            "INNER JOIN tblfragments f ON l.layerid = f.locationid "
-            "INNER JOIN tblornaments o ON f.fragmentid = o.fragmentid"
-        )
-    elif query_id == "finds":
-        base = (
-            "FROM tblfinds fi "
-            "INNER JOIN tbllayers l ON l.layerid = fi.layerid "
-            "LEFT JOIN tblfragments f ON f.fragmentid = fi.fragmentid "
-            "LEFT JOIN tblornaments o ON o.ornamentid = fi.ornamentid"
-        )
-    else:
-        return {}
+    base = (
+        "FROM tbllayers l "
+        "INNER JOIN tblfragments f ON l.layerid = f.locationid "
+        "INNER JOIN tblornaments o ON f.fragmentid = o.fragmentid"
+    )
 
     # Fetch all combinations in one query
     id_col = "l.layerid"
@@ -651,12 +477,6 @@ def get_layer_hierarchy(
 def query_finds_archaeology(
     db: Session,
     *,
-    site: Optional[str] = None,
-    sector: Optional[str] = None,
-    square: Optional[str] = None,
-    date_from: Optional[date] = None,
-    date_to: Optional[date] = None,
-    q: Optional[str] = None,
     limit: int = 500,
     offset: int = 0,
     frag_filters: Optional[dict[str, Any]] = None,
@@ -672,13 +492,6 @@ def query_finds_archaeology(
     """
 
     where_sql, params = _build_where_finds(
-        query_id="finds_arch",
-        site=site,
-        sector=sector,
-        square=square,
-        date_from=date_from,
-        date_to=date_to,
-        q=q,
         layer_filters=layer_filters,
         arch_filters=frag_filters,
     )
@@ -698,17 +511,10 @@ def query_finds_archaeology(
 
 def _build_where_finds(
     *,
-    query_id: str,
-    site: Optional[str],
-    sector: Optional[str],
-    square: Optional[str],
-    date_from: Optional[date],
-    date_to: Optional[date],
-    q: Optional[str],
     layer_filters: Optional[dict[str, Any]] = None,
     arch_filters: Optional[dict[str, Any]] = None,
 ) -> tuple[str, dict[str, Any]]:
-    """Build WHERE clause for the finds_arch query (finds table + layers)."""
+    """Build WHERE clause for the finds_arch query (finds table only)."""
     clauses: list[str] = []
     params: dict[str, Any] = {}
 
@@ -719,30 +525,6 @@ def _build_where_finds(
             param_prefix="layer",
             label_to_col=_qualified("fi", FINDS_LOCATION_FILTER_COLS),
             filters=layer_filters,
-        )
-    else:
-        # legacy site param has no finds column; ignore it
-        if sector:
-            clauses.append("fi.sector ILIKE :sector")
-            params["sector"] = f"%{sector}%"
-        if square:
-            clauses.append("fi.square ILIKE :square")
-            params["square"] = f"%{square}%"
-
-    if date_from:
-        clauses.append("fi.date_found >= :date_from")
-        params["date_from"] = date_from
-    if date_to:
-        clauses.append("fi.date_found <= :date_to")
-        params["date_to"] = date_to
-
-    if q:
-        params["q"] = f"%{q}%"
-        clauses.append(
-            "(COALESCE(fi.description,'') ILIKE :q "
-            "OR COALESCE(fi.find_type,'') ILIKE :q "
-            "OR COALESCE(fi.material,'') ILIKE :q "
-            "OR COALESCE(fi.inv_no::text,'') ILIKE :q)"
         )
 
     if arch_filters:

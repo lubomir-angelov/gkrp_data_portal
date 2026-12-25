@@ -64,7 +64,6 @@ def page_analytics_table() -> None:
     - a center panel with an interactive AG Grid table (filterable/sortable).
 
     Notes:
-        - Date filters are intentionally removed (date_from/date_to are passed as None).
         - All columns are shown (no column toggles).
         - Layer filters follow a Site->Sector->Square->Layer hierarchy.
     """
@@ -72,7 +71,6 @@ def page_analytics_table() -> None:
 
     # Mutable state shared across callbacks (kept in-memory for this page instance).
     state: dict[str, Any] = {
-        "query_id": "q2",
         "_refreshing": False,
         "last_items": [],
         "last_columns": [],
@@ -204,7 +202,6 @@ def page_analytics_table() -> None:
     def _set_grid(
         items: list[dict[str, Any]],
         visible_cols: list[str],
-        query_id: str = "q2",
     ) -> None:
         """Populate AG Grid with the given rows and visible columns.
 
@@ -237,20 +234,19 @@ def page_analytics_table() -> None:
 
     def _apply_view() -> None:
         """Apply all columns to the grid."""
-        items: list[dict[str, Any]] = state.get("last_items", [])
-        ui_cols: list[str] = state.get("last_columns", [])
-        query_id: str = state.get("query_id", "q2")
+        items: list[dict[str, Any]] = state["last_items"]
+        ui_cols: list[str] = state["last_columns"]
 
-        _set_grid(items, ui_cols, query_id)
+        _set_grid(items, ui_cols)
 
         dbg.set_text(
-            f"query={state.get('query_id')} table_rows={len(items)} cols={len(ui_cols)}"
+            f"query={state['query_id']} table_rows={len(items)} cols={len(ui_cols)}"
         )
 
     def _fetch_layer_cache() -> None:
         """Fetch the layer hierarchy from the database and cache it in state."""
         with session_scope() as db:
-            hierarchy_data = get_layer_hierarchy(db, query_id="q2")
+            hierarchy_data = get_layer_hierarchy(db)
         state["_hierarchy"] = hierarchy_data.get("hierarchy", {})
         state["_all_sites"] = hierarchy_data.get("all_sites", [])
         state["_all_sectors"] = hierarchy_data.get("all_sectors", [])
@@ -369,7 +365,7 @@ def page_analytics_table() -> None:
 
     def _read_filters() -> dict[str, Any]:
         """Read current filter widgets and normalize the filter payload."""
-        query_id = QUERY_OPTIONS.get(sel_query.value, "q2")
+        query_id = QUERY_OPTIONS[sel_query.value]
 
         if query_id == "finds_arch":
             layer_filters_map: dict[str, list[str] | None] | None = None
@@ -388,7 +384,7 @@ def page_analytics_table() -> None:
         if limit_raw == "max":
             limit = TABLE_MAX_LIMIT
         else:
-            limit = int(limit_raw or DEFAULT_LIMIT)
+            limit = int(limit_raw)
             limit = max(1, min(limit, TABLE_MAX_LIMIT))
 
         # Persist and expose selected query id.
@@ -408,7 +404,7 @@ def page_analytics_table() -> None:
         state["_refreshing"] = True
         try:
             # Sync layer filter visibility with selected query
-            qid = QUERY_OPTIONS.get(sel_query.value, "q2")
+            qid = QUERY_OPTIONS[sel_query.value]
             layer_filters_area.visible = qid != "finds_arch"
             layer_filters_area.update()
 
@@ -422,7 +418,7 @@ def page_analytics_table() -> None:
 
             res = result_for(
                 f["query_id"],
-                layer_filters=f.get("layer_filters"),
+                layer_filters=f["layer_filters"],
                 limit=f["limit"],
                 offset=f["offset"],
             )

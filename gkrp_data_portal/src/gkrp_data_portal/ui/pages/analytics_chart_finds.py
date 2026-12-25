@@ -148,13 +148,13 @@ def page_analytics_chart_finds() -> None:
                     ui.button(
                         t("btn_download_png"),
                         on_click=lambda: ui.run_javascript(
-                            f"window.__gkrpPlotlyDownload && window.__gkrpPlotlyDownload({chart_id}, 'png', 'analytics_chart_finds');"
+                            f"window.__gkrpPlotlyDownload({chart_id}, 'png', 'analytics_chart_finds');"
                         ),
                     )
                     ui.button(
                         t("btn_download_jpg"),
                         on_click=lambda: ui.run_javascript(
-                            f"window.__gkrpPlotlyDownload && window.__gkrpPlotlyDownload({chart_id}, 'jpeg', 'analytics_chart_finds');"
+                            f"window.__gkrpPlotlyDownload({chart_id}, 'jpeg', 'analytics_chart_finds');"
                         ),
                     )
                     ui.button(

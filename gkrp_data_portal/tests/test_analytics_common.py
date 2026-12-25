@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import inspect
-from datetime import date
 from decimal import Decimal
 from unittest.mock import MagicMock
 
@@ -11,16 +10,22 @@ import pytest
 from nicegui import ui
 from nicegui.elements.markdown import prepare_content
 
+from gkrp_data_portal.ui.pages import (
+    analytics_chart_finds,
+    analytics_chart_fragments,
+    analytics_common,
+)
 from gkrp_data_portal.ui.repository.analytics_repo import build_chart_histogram
 from gkrp_data_portal.ui.pages.analytics_common import (
     CHART_GUIDE_PATH,
     PLOTLY_EXPORT_JS,
     QUERY_OPTIONS,
+    _TABLE_QUERIES,
     TABLE_GUIDE_PATH,
     build_histogram,
     build_histogram_series,
     is_ui_hidden_column,
-    parse_date,
+    result_for,
     plotly_bar,
     plotly_grouped_bar,
     ui_columns,
@@ -84,22 +89,18 @@ class TestUiColumns:
         assert ui_columns(columns) == []
 
 
-class TestParseDate:
-    def test_parses_valid_date(self):
-        result = parse_date("2024-01-15")
-        assert result == date(2024, 1, 15)
+class TestResultFor:
+    @pytest.mark.parametrize("query_id", ["finds", "nonexistent"])
+    def test_unknown_query_raises_before_session(self, monkeypatch, query_id):
+        def _no_session():
+            raise AssertionError("session opened")
 
-    def test_returns_none_for_empty_string(self):
-        assert parse_date("") is None
+        monkeypatch.setattr(analytics_common, "session_scope", _no_session)
+        with pytest.raises(KeyError):
+            result_for(query_id, layer_filters=None, limit=1, offset=0)
 
-    def test_returns_none_for_none(self):
-        assert parse_date(None) is None
-
-    def test_returns_none_for_invalid_date(self):
-        assert parse_date("not-a-date") is None
-
-    def test_returns_none_for_malformed(self):
-        assert parse_date("2024/01/15") is None
+    def test_dispatch_matches_query_options(self):
+        assert set(_TABLE_QUERIES) == set(QUERY_OPTIONS.values())
 
 
 class TestBuildHistogram:
@@ -225,11 +226,21 @@ class TestPlotlyExportJs:
         ):
             assert name in PLOTLY_EXPORT_JS
 
-    def test_print_helper_does_not_swallow_errors(self):
-        print_js = PLOTLY_EXPORT_JS[
-            PLOTLY_EXPORT_JS.index("window.__gkrpPlotlyPrint") :
-        ]
-        assert "catch(() => {})" not in print_js
+    def test_helpers_do_not_swallow_errors(self):
+        assert "catch(() => {})" not in PLOTLY_EXPORT_JS
+        assert "if (gd)" not in PLOTLY_EXPORT_JS
+
+    def test_resize_chains_redraw_after_resize(self):
+        assert "P.Plots.resize(gd).then(" in PLOTLY_EXPORT_JS
+        assert "P.Plots.resize(gd);" not in PLOTLY_EXPORT_JS
+
+    @pytest.mark.parametrize(
+        "module", [analytics_chart_fragments, analytics_chart_finds]
+    )
+    def test_chart_pages_call_download_helper_unguarded(self, module):
+        src = inspect.getsource(module)
+        assert "window.__gkrpPlotlyDownload &&" not in src
+        assert "window.__gkrpPlotlyDownload(" in src
 
 
 class TestPlotlyGroupedBar:

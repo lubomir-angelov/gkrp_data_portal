@@ -6,7 +6,6 @@ import pytest
 
 from gkrp_data_portal.models.archaeology import (
     Find,
-    Tblfind,
     Tblfragment,
     Tbllayer,
     Tblornament,
@@ -44,10 +43,8 @@ _TABLE_QUERY_COLUMNS: dict[str, set[str]] = {
     ),
     "finds_arch": _prefixed("fi_", Find),
 }
-# Every column any analytics query (incl. the tblfinds chart/DISTINCT paths) can emit.
-_ALL_RESULT_COLUMNS = set().union(*_TABLE_QUERY_COLUMNS.values()) | _prefixed(
-    "fi_", Tblfind
-)
+# Every column any table query can emit.
+_ALL_RESULT_COLUMNS = set().union(*_TABLE_QUERY_COLUMNS.values())
 
 
 def _visible(columns: set[str]) -> set[str]:
@@ -141,7 +138,7 @@ def _projected_names(subquery_sql: str) -> set[str]:
 
 def test_chart_subquery_ids_match_query_options():
     assert set(_CHART_SUBQUERIES) == set(QUERY_OPTIONS.values())
-    assert set(_CHART_SUBQUERIES) <= set(CHART_COL_EXPR)
+    assert set(CHART_COL_EXPR) == set(_CHART_SUBQUERIES)
 
 
 @pytest.mark.parametrize("query_id", sorted(_CHART_SUBQUERIES))
