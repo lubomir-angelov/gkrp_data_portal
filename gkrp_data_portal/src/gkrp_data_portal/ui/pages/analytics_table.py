@@ -423,7 +423,7 @@ def page_analytics_table() -> None:
                 offset=f["offset"],
             )
 
-            total = int(res.total or 0)
+            total = res.total
             if total == 0:
                 state["last_items"] = []
                 state["last_columns"] = []
