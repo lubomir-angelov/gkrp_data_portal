@@ -20,6 +20,7 @@ from .analytics_common import (
     CHART_FRAGMENTS_ROUTE,
     build_histogram,
     build_histogram_series,
+    chart_summary,
     plotly_bar,
     plotly_donut,
     plotly_grouped_bar,
@@ -137,7 +138,7 @@ def page_analytics_chart_fragments() -> None:
                     )
                     help_btn.on("click", lambda: help_dialog.open())
             status = ui.label("").classes("text-sm text-gray-600")
-            dbg = ui.label("").classes("text-xs text-gray-500")
+            summary = ui.label("").classes("text-xs text-gray-500")
 
             chart = (
                 ui.plotly({"data": [], "layout": {"height": 800}})
@@ -413,7 +414,7 @@ def page_analytics_chart_fragments() -> None:
                         [], [], t("status_no_results_query").format(query_id="q2")
                     )
                 )
-                dbg.set_text("query=q2 rows=0 total=0")
+                summary.set_text("")
                 status.set_text(t("status_no_results"))
                 return
 
@@ -431,10 +432,7 @@ def page_analytics_chart_fragments() -> None:
                 xs, ys = build_histogram(chart_agg)
                 _set_chart(_build_figure(xs, ys, f"Count by {x_key} (q2)"))
 
-            dbg.set_text(
-                f"query=q2 chart_buckets={len(xs)} x={x_key}"
-                + ("" if series_key is None else f" series={series_key}")
-            )
+            summary.set_text(chart_summary(chart_agg))
 
             # --- Filter dropdowns: still need distinct-value queries ---
             _populate_frag_filter_options_for_dropdowns()

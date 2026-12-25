@@ -19,6 +19,7 @@ from .analytics_common import (
     CHART_FINDS_ROUTE,
     build_histogram,
     build_histogram_series,
+    chart_summary,
     plotly_bar,
     plotly_donut,
     plotly_grouped_bar,
@@ -103,7 +104,7 @@ def page_analytics_chart_finds() -> None:
                     )
                     help_btn.on("click", lambda: help_dialog.open())
             status = ui.label("").classes("text-sm text-gray-600")
-            dbg = ui.label("").classes("text-xs text-gray-500")
+            summary = ui.label("").classes("text-xs text-gray-500")
 
             chart = (
                 ui.plotly({"data": [], "layout": {"height": 800}})
@@ -261,7 +262,7 @@ def page_analytics_chart_finds() -> None:
                         t("status_no_results_query").format(query_id="finds_arch"),
                     )
                 )
-                dbg.set_text("query=finds_arch rows=0 total=0")
+                summary.set_text("")
                 status.set_text(t("status_no_results"))
                 return
 
@@ -279,10 +280,7 @@ def page_analytics_chart_finds() -> None:
                 xs, ys = build_histogram(chart_agg)
                 _set_chart(_build_figure(xs, ys, f"Count by {x_key} (finds_arch)"))
 
-            dbg.set_text(
-                f"query=finds_arch chart_buckets={len(xs)} x={x_key}"
-                + ("" if series_key is None else f" series={series_key}")
-            )
+            summary.set_text(chart_summary(chart_agg))
 
             # --- Filter dropdowns: SQL DISTINCT queries ---
             _populate_frag_filter_options_for_dropdowns()

@@ -10,6 +10,7 @@ from nicegui import ui
 
 from gkrp_data_portal.db.session import session_scope
 from gkrp_data_portal.ui.repository.analytics_repo import (
+    CHART_TOP_N,
     AnalyticsResult,
     query_finds_archaeology,
     query_q2_layers_fragments_ornaments,
@@ -207,6 +208,8 @@ LOCALE: dict[str, str] = {
     "status_no_results": "Няма резултати за текущите филтри.",
     "status_returned": "Върнати {count} реда (общо {total}).",
     "status_no_results_query": "Няма резултати ({query_id})",
+    "chart_summary": "{groups} групи · {count} в графиката",
+    "chart_summary_top": " (първите {top_n})",
     "tip_filter_header": "Съвет: използвайте филтрите в заглавието (падащото меню показва наличните стойности).",
     "limit_max_info": "Използвайте 'max' за зареждане на всички съвпадащи редове (до 100 000).",
     # --- Search ---
@@ -425,6 +428,8 @@ LOCALE: dict[str, str] = {
     "status_no_results_en": "No results for current filters.",
     "status_returned_en": "Returned {count} rows (total {total}).",
     "status_no_results_query_en": "No results ({query_id})",
+    "chart_summary_en": "{groups} groups · {count} in chart",
+    "chart_summary_top_en": " (top {top_n})",
     "tip_filter_header_en": "Tip: use the filters in the header (dropdown shows available values).",
     "limit_max_info_en": "Use 'max' to load all matching rows (up to 100,000).",
     "search_layers_en": "Search (site/sector/square/layer)",
@@ -707,6 +712,23 @@ def build_histogram(
     """Unzip SQL-ranked ``{"bucket", "count"}`` rows (rows arrive ranked from
     build_chart_histogram) into (xs, ys), preserving input order."""
     return [i["bucket"] for i in pre_aggregated], [i["count"] for i in pre_aggregated]
+
+
+def chart_summary(chart_agg: list[dict[str, Any]]) -> str:
+    """User-facing line for a build_chart_histogram result: group count + sum of bars.
+
+    The sum is what the chart draws, not a distinct record total: a record can sit
+    in several buckets (ornament columns, series), and the top-N cut drops groups.
+    """
+    from gkrp_data_portal.ui.lang import t
+
+    groups = len({i.get("x_bucket", i.get("bucket")) for i in chart_agg})
+    text = t("chart_summary").format(
+        groups=groups, count=sum(int(i["count"]) for i in chart_agg)
+    )
+    if groups >= CHART_TOP_N:
+        text += t("chart_summary_top").format(top_n=CHART_TOP_N)
+    return text
 
 
 def build_histogram_series(

@@ -301,3 +301,30 @@ class TestGuides:
         html = prepare_content(path.read_text(encoding="utf-8"), " ".join(extras))
         assert "<table>" in html
         assert "<h1>" in html
+
+
+class TestChartSummary:
+    @pytest.fixture(autouse=True)
+    def _en(self, monkeypatch):
+        from gkrp_data_portal.ui import lang
+
+        monkeypatch.setattr(lang, "get_lang", lambda: "en")
+
+    def test_single_axis_sums_bars(self):
+        agg = [{"bucket": "A", "count": 3}, {"bucket": "B", "count": 4}]
+        assert analytics_common.chart_summary(agg) == "2 groups · 7 in chart"
+
+    def test_series_counts_distinct_x_groups(self):
+        agg = [
+            {"x_bucket": "A", "series_bucket": "s1", "count": 1},
+            {"x_bucket": "A", "series_bucket": "s2", "count": 2},
+            {"x_bucket": "B", "series_bucket": "s1", "count": 5},
+        ]
+        assert analytics_common.chart_summary(agg) == "2 groups · 8 in chart"
+
+    def test_top_n_cut_is_flagged(self):
+        n = analytics_common.CHART_TOP_N
+        agg = [{"bucket": str(i), "count": 1} for i in range(n)]
+        assert analytics_common.chart_summary(agg) == (
+            f"{n} groups · {n} in chart (top {n})"
+        )
