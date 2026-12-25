@@ -10,7 +10,6 @@ Visualizations count table rows (not f_count), so each row = 1.
 
 from __future__ import annotations
 
-import json
 from typing import Any
 
 from nicegui import ui
@@ -105,7 +104,6 @@ def page_analytics_chart_finds() -> None:
                     help_btn.on("click", lambda: help_dialog.open())
             status = ui.label("").classes("text-sm text-gray-600")
             dbg = ui.label("").classes("text-xs text-gray-500")
-            chart_type_debug = ui.label("").classes("text-xs text-blue-600")
 
             chart = (
                 ui.plotly({"data": [], "layout": {"height": 800}})
@@ -167,24 +165,8 @@ def page_analytics_chart_finds() -> None:
     # --- local state ---
 
     def _set_chart(figure: dict[str, Any]) -> None:
-        if hasattr(chart, "figure"):
-            setattr(chart, "figure", figure)
-            try:
-                chart.update()
-            except TypeError:
-                chart.update()
-        else:
-            try:
-                chart.update(figure)  # type: ignore[arg-type]
-            except TypeError:
-                if hasattr(chart, "props"):
-                    chart.props(f":figure='{json.dumps(figure)}'")  # type: ignore[attr-defined]
-                    chart.update()
-                else:
-                    raise RuntimeError(
-                        "Cannot update Plotly chart on this NiceGUI version."
-                    )
-
+        chart.figure = figure
+        chart.update()
         ui.run_javascript(
             f"setTimeout(() => window.__gkrpPlotlyResize({chart_id}), 50);"
         )
@@ -196,9 +178,6 @@ def page_analytics_chart_finds() -> None:
         series: tuple[dict[str, list[int]], str] | None = None,
     ) -> dict[str, Any]:
         chart_type = (sel_chart_type.value or "Bar").lower()
-        chart_type_debug.set_text(
-            f"chart_type={chart_type} series={series is not None}"
-        )
         if series is not None:
             return plotly_grouped_bar(xs, series[0], title, series_label=series[1])
         if chart_type == "pie":
